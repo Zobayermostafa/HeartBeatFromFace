@@ -88,9 +88,9 @@ function updateLensLabel() {
 function flashBeat() {
   stageEl.classList.add("beat");
   setTimeout(() => stageEl.classList.remove("beat"), BEAT.flashMs);
-  echoEl.classList.remove("go");
+  echoEl.classList.remove("pulse");
   void echoEl.offsetWidth; // restart the CSS animation
-  echoEl.classList.add("go");
+  echoEl.classList.add("pulse");
 }
 
 function setMode(newMode) {
