@@ -15,8 +15,8 @@
   .cam { position:relative; width:100%; aspect-ratio:3/4; background:#000; border-radius:16px; overflow:hidden; }
   .mir { position:absolute; inset:0; transform:scaleX(-1); }
   video,#ov { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
-  .hud { position:absolute; left:0; right:0; bottom:0; padding:14px; background:linear-gradient(transparent,rgba(0,0,0,.65)); }
-  #bpm { font-size:56px; font-weight:700; line-height:1; }
+  .hud { position:absolute; left:0; right:0; bottom:0; padding:14px; background:linear-gradient(transparent,rgba(0,0,0,.7)); }
+  #bpm { font-size:56px; font-weight:700; line-height:1; transition:opacity .3s; }
   #bpm small { font-size:18px; font-weight:500; color:var(--mut); margin-left:6px; }
   #status { font-size:14px; color:var(--mut); margin-top:4px; }
   .card { background:var(--card); border-radius:14px; padding:12px; margin-top:12px; }
@@ -27,7 +27,7 @@
   button { width:100%; margin-top:12px; padding:16px; font-size:17px; font-weight:600; border:0; border-radius:14px; background:var(--ok); color:#04130c; }
   button.stop { background:#2a3340; color:var(--fg); }
   button:disabled { opacity:.5; }
-  .tip { font-size:12px; color:var(--mut); margin:12px 2px 24px; line-height:1.5; }
+  .tip { font-size:12px; color:var(--mut); margin:12px 2px 24px; line-height:1.6; }
 </style>
 </head>
 <body>
@@ -50,7 +50,9 @@
 </div>
 
 <button id="btn">Start</button>
-<p class="tip">Use bright, even light on your face. Hold the phone steady and stay still for about 10 seconds. Educational tool, not a medical device. Video is processed on your phone and never uploaded.</p>
+<p class="tip">
+  <b>For a strong signal:</b> face a window or bright lamp (light on your face, not behind you), turn screen brightness up, prop the phone on a table, keep still and don't talk for ~15 seconds. Take off glasses if you can. Educational tool, not a medical device. Video stays on your phone.
+</p>
 
 <script type="module">
 import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
@@ -59,13 +61,23 @@ const WASM  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm
 const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
 
 // ---------- settings ----------
-const FS = 30, WIN_SEC = 12, MIN_SEC = 6, UPDATE_MS = 1000;
-const LO = 0.7, HI = 3.5, POS_SEC = 1.6, SNR_MIN = 1.0, SW = 240;
+const FS = 30;               // resample rate
+const WIN_SEC = 15;          // analysis window
+const MIN_SEC = 8;           // data needed before first reading
+const UPDATE_MS = 1000;
+const LO = 0.7, HI = 3.5;    // Hz band
+const POS_SEC = 1.6;
+const SNR_SHOW = 0.5;        // show BPM (low confidence)
+const SNR_GOOD = 1.2;        // show BPM (good)
+const SW = 240;              // sampling canvas width
+const SHRINK = 0.8;          // shrink ROIs toward centre (avoid edges/hair)
+const DETECT_EVERY = 2;      // run face landmarker every N frames
 const ROIS = [
   [67,109,10,338,297,299,337,151,108,69],            // forehead
   [118,119,100,126,209,49,129,203,205,50],           // left cheek
   [347,348,329,355,429,279,358,423,425,280]          // right cheek
 ];
+const NBINS = Math.round((HI - LO) / 0.01) + 1;
 
 // ---------- elements ----------
 const $ = id => document.getElementById(id);
@@ -78,6 +90,8 @@ const mask  = document.createElement("canvas"), mctx = mask.getContext("2d", { w
 let landmarker = null, stream = null, running = false;
 let T = [], R = [], G = [], B = [];
 let bpmS = null, snr = 0, wave = null, lastUpd = 0, lastVT = -1;
+let roiS = null, miss = 0, frameN = 0, lastLmTs = 0, acc = null;
+let nose = [], fpsN = 0, fpsT = 0, fps = 0, startedAt = 0;
 
 // ---------- setup ----------
 async function loadModel() {
@@ -85,6 +99,10 @@ async function loadModel() {
   const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: "VIDEO", numFaces: 1 });
   try { landmarker = await FaceLandmarker.createFromOptions(fileset, opts("GPU")); }
   catch { landmarker = await FaceLandmarker.createFromOptions(fileset, opts("CPU")); }
+}
+
+function resetSignal() {
+  T = []; R = []; G = []; B = []; bpmS = null; acc = null; wave = null; snr = 0; nose = [];
 }
 
 async function start() {
@@ -99,15 +117,32 @@ async function start() {
     const vw = video.videoWidth, vh = video.videoHeight;
     ov.width = vw; ov.height = vh;
     small.width = mask.width = SW; small.height = mask.height = Math.round(SW * vh / vw);
-    T = []; R = []; G = []; B = []; bpmS = null; wave = null; lastUpd = 0;
+    resetSignal(); lastUpd = 0; roiS = null; miss = 0; frameN = 0; startedAt = performance.now();
     running = true;
     btn.textContent = "Stop"; btn.classList.add("stop");
     schedule();
+    setTimeout(lockCamera, 1500);   // let auto-exposure settle, then freeze it (best effort)
   } catch (e) {
     statusEl.textContent = location.protocol === "http:" && location.hostname !== "localhost"
       ? "Camera needs HTTPS" : "Error: " + (e.message || e);
   }
   btn.disabled = false;
+}
+
+// Freeze exposure / white balance so auto-adjust doesn't wipe out the pulse. Only if the device reports its values.
+async function lockCamera() {
+  try {
+    const track = stream && stream.getVideoTracks()[0];
+    if (!track || !track.getCapabilities) return;
+    const caps = track.getCapabilities(), s = track.getSettings(), adv = {};
+    if (caps.exposureMode && caps.exposureMode.includes("manual") && s.exposureTime) {
+      adv.exposureMode = "manual"; adv.exposureTime = s.exposureTime;
+    }
+    if (caps.whiteBalanceMode && caps.whiteBalanceMode.includes("manual") && s.colorTemperature) {
+      adv.whiteBalanceMode = "manual"; adv.colorTemperature = s.colorTemperature;
+    }
+    if (Object.keys(adv).length) { await track.applyConstraints({ advanced: [adv] }); resetSignal(); }
+  } catch (e) { /* not supported, fine */ }
 }
 
 function stop() {
@@ -127,69 +162,128 @@ function schedule() {
   else requestAnimationFrame(tick);
 }
 
-// ---------- per-frame ----------
-function tick() {
+function tick(now, md) {
   if (!running) return;
   if (video.currentTime !== lastVT && video.readyState >= 2) {
     lastVT = video.currentTime;
-    processFrame(performance.now());
+    const tms = md && (md.captureTime || md.presentationTime) ? (md.captureTime || md.presentationTime) : performance.now();
+    processFrame(tms);
   }
   schedule();
 }
 
-function processFrame(nowMs) {
-  const res = landmarker.detectForVideo(video, nowMs);
+// ---------- ROI handling ----------
+function updateRois(lm) {
+  const nw = ROIS.map(idx => idx.map(i => [lm[i].x, lm[i].y]));
+  roiS = roiS ? roiS.map((poly, a) => poly.map((p, b) => [0.5 * p[0] + 0.5 * nw[a][b][0], 0.5 * p[1] + 0.5 * nw[a][b][1]])) : nw;
+}
+function shrunk(poly) {
+  let cx = 0, cy = 0;
+  for (const p of poly) { cx += p[0]; cy += p[1]; }
+  cx /= poly.length; cy /= poly.length;
+  return poly.map(p => [cx + (p[0] - cx) * SHRINK, cy + (p[1] - cy) * SHRINK]);
+}
+
+// ---------- per-frame ----------
+function processFrame(tms) {
+  const t = tms / 1000;
+
+  // fps counter
+  fpsN++;
+  if (t - fpsT >= 1) { fps = fpsN / (t - fpsT); fpsN = 0; fpsT = t; }
+
+  // face landmarks every few frames, ROIs smoothed in between
+  frameN++;
+  if (frameN % DETECT_EVERY === 0 || !roiS) {
+    const ts = Math.max(performance.now(), lastLmTs + 1); lastLmTs = ts;
+    const res = landmarker.detectForVideo(video, ts);
+    const lm = res.faceLandmarks && res.faceLandmarks[0];
+    if (lm) {
+      updateRois(lm); miss = 0;
+      nose.push([t, lm[1].x, lm[1].y]);
+      while (nose.length && t - nose[0][0] > 2) nose.shift();
+    } else if (++miss > 5) roiS = null;
+  }
+
   octx.clearRect(0, 0, ov.width, ov.height);
-  const lm = res.faceLandmarks && res.faceLandmarks[0];
-  if (!lm) { setStatus("No face", "bad"); return; }
+  if (!roiS) { setStatus("No face found", "bad"); bpmEl.style.opacity = .4; return; }
 
   const W = small.width, H = small.height;
   sctx.drawImage(video, 0, 0, W, H);
   const px = sctx.getImageData(0, 0, W, H).data;
 
+  const polys = roiS.map(shrunk);
   mctx.fillStyle = "#000"; mctx.fillRect(0, 0, W, H);
   mctx.fillStyle = "#fff";
   octx.strokeStyle = "rgba(255,230,0,.9)"; octx.lineWidth = 2;
-  for (const idx of ROIS) {
+  for (const poly of polys) {
     mctx.beginPath(); octx.beginPath();
-    idx.forEach((i, k) => {
-      const p = lm[i];
-      k ? mctx.lineTo(p.x * W, p.y * H) : mctx.moveTo(p.x * W, p.y * H);
-      k ? octx.lineTo(p.x * ov.width, p.y * ov.height) : octx.moveTo(p.x * ov.width, p.y * ov.height);
+    poly.forEach((p, k) => {
+      k ? mctx.lineTo(p[0] * W, p[1] * H) : mctx.moveTo(p[0] * W, p[1] * H);
+      k ? octx.lineTo(p[0] * ov.width, p[1] * ov.height) : octx.moveTo(p[0] * ov.width, p[1] * ov.height);
     });
     mctx.closePath(); mctx.fill(); octx.closePath(); octx.stroke();
   }
   const m = mctx.getImageData(0, 0, W, H).data;
-  let r = 0, g = 0, b = 0, n = 0;
+
+  // average ROI pixels; prefer skin-coloured, well-exposed pixels only
+  let r = 0, g = 0, b = 0, n = 0, sr = 0, sg = 0, sb = 0, sn = 0;
   for (let i = 0; i < m.length; i += 4) {
-    if (m[i] > 127) { r += px[i]; g += px[i + 1]; b += px[i + 2]; n++; }
+    if (m[i] > 127) {
+      const R_ = px[i], G_ = px[i + 1], B_ = px[i + 2];
+      r += R_; g += G_; b += B_; n++;
+      const Y = 0.299 * R_ + 0.587 * G_ + 0.114 * B_;
+      const cr = 128 + 0.713 * (R_ - Y), cb = 128 + 0.564 * (B_ - Y);
+      if (Y > 40 && Y < 245 && cr > 130 && cr < 180 && cb > 75 && cb < 135) { sr += R_; sg += G_; sb += B_; sn++; }
+    }
   }
   if (n < 50) return;
+  if (sn >= 50 && sn > 0.4 * n) { r = sr; g = sg; b = sb; n = sn; }
 
-  const t = nowMs / 1000;
-  if (T.length && t - T[T.length - 1] > 1.0) { T = []; R = []; G = []; B = []; bpmS = null; }
+  if (T.length && t - T[T.length - 1] > 1.0) resetSignal();
+  if (performance.now() - startedAt < 1000) return;       // skip camera warm-up
   T.push(t); R.push(r / n); G.push(g / n); B.push(b / n);
   while (T.length && t - T[0] > WIN_SEC) { T.shift(); R.shift(); G.shift(); B.shift(); }
 
+  const nowMs = performance.now();
   if (nowMs - lastUpd >= UPDATE_MS && T[T.length - 1] - T[0] >= MIN_SEC) {
     lastUpd = nowMs;
     const out = estimate();
     if (out) {
       snr = out.snr; wave = out.wave;
-      if (snr >= SNR_MIN) bpmS = bpmS == null ? out.bpm : 0.7 * bpmS + 0.3 * out.bpm;
+      if (snr >= SNR_SHOW) bpmS = bpmS == null ? out.bpm : 0.7 * bpmS + 0.3 * out.bpm;
       else bpmS = null;
       drawWave();
     }
   }
 
-  const span = T.length > 1 ? T[T.length - 1] - T[0] : 0;
-  if (bpmS != null) { bpmEl.firstChild.nodeValue = Math.round(bpmS); setStatus("Reading", "ok"); }
-  else if (span < MIN_SEC) { bpmEl.firstChild.nodeValue = "--"; setStatus(`Measuring... ${Math.round(100 * span / MIN_SEC)}%`, "warn"); }
-  else { bpmEl.firstChild.nodeValue = "--"; setStatus("Low signal: hold still, add light", "bad"); }
+  // motion = spread of nose position over last 2 s
+  let moving = false;
+  if (nose.length > 5) {
+    let mx = 0, my = 0;
+    for (const p of nose) { mx += p[1]; my += p[2]; }
+    mx /= nose.length; my /= nose.length;
+    let v = 0;
+    for (const p of nose) v += (p[1] - mx) ** 2 + (p[2] - my) ** 2;
+    moving = Math.sqrt(v / nose.length) > 0.012;
+  }
 
-  const q = Math.min(1, snr / 4);
-  qfill.style.width = (q * 100) + "%";
-  qfill.style.background = snr >= 2 ? "var(--ok)" : snr >= SNR_MIN ? "var(--warn)" : "var(--bad)";
+  const span = T.length > 1 ? T[T.length - 1] - T[0] : 0;
+  const fpsTxt = ` · ${Math.round(fps)} fps`;
+  if (bpmS != null) {
+    bpmEl.firstChild.nodeValue = Math.round(bpmS);
+    bpmEl.style.opacity = snr >= SNR_GOOD ? 1 : 0.55;
+    setStatus((snr >= SNR_GOOD ? "Good signal" : "Weak signal, keep still") + fpsTxt, snr >= SNR_GOOD ? "ok" : "warn");
+  } else if (span < MIN_SEC) {
+    bpmEl.firstChild.nodeValue = "--"; bpmEl.style.opacity = .4;
+    setStatus(`Measuring... ${Math.round(100 * span / MIN_SEC)}%` + fpsTxt, "warn");
+  } else {
+    bpmEl.firstChild.nodeValue = "--"; bpmEl.style.opacity = .4;
+    setStatus((moving ? "Hold still" : fps < 15 ? "Low frame rate, add light" : "Need brighter, even light") + fpsTxt, "bad");
+  }
+
+  qfill.style.width = Math.min(1, snr / 2) * 100 + "%";
+  qfill.style.background = snr >= SNR_GOOD ? "var(--ok)" : snr >= SNR_SHOW ? "var(--warn)" : "var(--bad)";
 }
 
 function setStatus(txt, kind) {
@@ -210,7 +304,7 @@ function estimate() {
   for (let k = 0; k < N; k++) {
     const tk = t0 + k / FS;
     while (j < T.length - 2 && T[j + 1] < tk) j++;
-    const a = (tk - T[j]) / Math.max(T[j + 1] - T[j], 1e-6);
+    const a = Math.min(1, Math.max(0, (tk - T[j]) / Math.max(T[j + 1] - T[j], 1e-6)));
     for (let c = 0; c < 3; c++) u[c][k] = src[c][j] + a * (src[c][j + 1] - src[c][j]);
   }
 
@@ -241,29 +335,36 @@ function estimate() {
   // crude bandpass: remove ~1 s moving average, then smooth ~5 samples
   const f = smooth(sub(sig, smooth(sig, FS)), 5);
 
-  // Hann window + direct DFT over the heart-rate band only
+  // Hann window + direct DFT over the heart-rate band
   const hann = new Float64Array(N);
   for (let k = 0; k < N; k++) hann[k] = 0.5 - 0.5 * Math.cos(2 * Math.PI * k / (N - 1));
-  const freqs = [], pw = [];
-  for (let fr = LO; fr <= HI; fr += 0.01) {
+  const pw = new Float64Array(NBINS);
+  let tot = 0;
+  for (let b = 0; b < NBINS; b++) {
+    const w = 2 * Math.PI * (LO + b * 0.01) / FS;
     let re = 0, im = 0;
-    const w = 2 * Math.PI * fr / FS;
     for (let k = 0; k < N; k++) { const v = f[k] * hann[k]; re += v * Math.cos(w * k); im -= v * Math.sin(w * k); }
-    freqs.push(fr); pw.push(re * re + im * im);
+    pw[b] = re * re + im * im; tot += pw[b];
   }
+  for (let b = 0; b < NBINS; b++) pw[b] /= (tot + 1e-12);
+
+  // average spectrum over successive updates: noise averages out, the heartbeat stays
+  if (!acc) acc = Float64Array.from(pw);
+  else for (let b = 0; b < NBINS; b++) acc[b] = 0.55 * acc[b] + 0.45 * pw[b];
+
   let pk = 0;
-  for (let i = 1; i < pw.length; i++) if (pw[i] > pw[pk]) pk = i;
-  const f0 = freqs[pk];
+  for (let b = 1; b < NBINS; b++) if (acc[b] > acc[pk]) pk = b;
+  const f0 = LO + pk * 0.01;
   let near = 0, far = 0;
-  for (let i = 0; i < pw.length; i++) {
-    if (Math.abs(freqs[i] - f0) < 0.12 || Math.abs(freqs[i] - 2 * f0) < 0.12) near += pw[i]; else far += pw[i];
+  for (let b = 0; b < NBINS; b++) {
+    const fr = LO + b * 0.01;
+    if (Math.abs(fr - f0) < 0.12 || Math.abs(fr - 2 * f0) < 0.12) near += acc[b]; else far += acc[b];
   }
   return { bpm: f0 * 60, snr: near / (far + 1e-12), wave: f };
 }
 
 function smooth(x, w) {              // centered moving average
   const n = x.length, out = new Float64Array(n), h = Math.floor(w / 2);
-  let acc = 0, cnt = 0;
   const pre = new Float64Array(n + 1);
   for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + x[i];
   for (let i = 0; i < n; i++) {
