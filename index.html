@@ -3,631 +3,178 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0f14">
+<meta name="theme-color" content="#F2EEEF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1F1822" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Pulse Cam</title>
+<title>Pulse</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23B01F32' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300..500,0..100&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#0b0f14; --card:#151b23; --fg:#e8eef5; --mut:#8a97a6; --ok:#2ee59d; --warn:#ffb020; --bad:#ff5c5c; }
+  :root {
+    color-scheme: light dark;
+    --paper:#F2EEEF; --ink:#1E1A24; --muted:#7B7581; --rule:#DCD3D8;
+    --blood:#B01F32; --alert:#9B1C2B;
+    --grid:rgba(176,31,50,.07); --gridmaj:rgba(176,31,50,.15);
+    --serif:"Fraunces", Georgia, "Times New Roman", serif;
+    --sans:"Hanken Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper:#1F1822; --ink:#F1ECEF; --muted:#A097A6; --rule:#34293A;
+      --blood:#E5566A; --alert:#F08A94;
+      --grid:rgba(229,86,106,.08); --gridmaj:rgba(229,86,106,.17);
+    }
+  }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   [hidden] { display:none !important; }
-  html,body { margin:0; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
-  body { padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom); max-width:560px; margin:0 auto; }
-  h1 { font-size:18px; margin:14px 0 10px; font-weight:600; letter-spacing:.3px; }
-  .seg { display:flex; gap:8px; margin-bottom:10px; }
-  .seg button { flex:1; width:auto; margin:0; padding:10px; font-size:15px; background:#222c38; color:var(--fg); border-radius:12px; }
-  .seg button.on { background:var(--ok); color:#04130c; }
-  .lens { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; font-size:13px; color:var(--mut); }
-  .lens button { width:auto; margin:0; padding:8px 12px; font-size:14px; background:#222c38; color:var(--fg); border-radius:10px; white-space:nowrap; }
-  .cam { position:relative; width:100%; aspect-ratio:3/4; background:#000; border-radius:16px; overflow:hidden; }
-  .mir { position:absolute; inset:0; transform:scaleX(-1); }
-  video,#ov { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
-  .hud { position:absolute; left:0; right:0; bottom:0; padding:14px; background:linear-gradient(transparent,rgba(0,0,0,.7)); }
-  #bpm { display:inline-block; transform-origin:left bottom; font-size:56px; font-weight:700; line-height:1; transition:opacity .3s, transform .1s; }
-  #bpm.beat { transform:scale(1.1); }
-  #bpm small { font-size:18px; font-weight:500; color:var(--mut); margin-left:6px; }
-  #status { font-size:14px; color:var(--mut); margin-top:4px; }
-  .card { background:var(--card); border-radius:14px; padding:12px; margin-top:12px; }
-  canvas#wave { width:100%; height:80px; display:block; }
-  .row { display:flex; align-items:center; justify-content:space-between; font-size:13px; color:var(--mut); margin-top:8px; }
-  .bar { flex:1; height:6px; background:#222c38; border-radius:3px; margin-left:10px; overflow:hidden; }
-  #qfill { height:100%; width:0; background:var(--bad); transition:width .3s, background .3s; }
-  .opts { display:flex; gap:18px; flex-wrap:wrap; margin-top:12px; font-size:14px; }
-  .opts label { display:flex; align-items:center; gap:6px; }
-  button { width:100%; margin-top:12px; padding:16px; font-size:17px; font-weight:600; border:0; border-radius:14px; background:var(--ok); color:#04130c; }
-  button.stop { background:#2a3340; color:var(--fg); }
-  button:disabled { opacity:.5; }
-  .tip { font-size:12px; color:var(--mut); margin:12px 2px 24px; line-height:1.6; }
+  html,body { margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans); -webkit-text-size-adjust:100%; }
+  body { padding-top:env(safe-area-inset-top); }
+  main { max-width:440px; margin:0 auto; padding:0 22px max(28px, env(safe-area-inset-bottom)); }
+
+  header { display:flex; align-items:baseline; justify-content:space-between; padding:20px 0 26px; }
+  .brand { font-family:var(--serif); font-size:24px; font-weight:400; letter-spacing:-.01em; font-variation-settings:"opsz" 48, "SOFT" 100; }
+  .modes { display:flex; gap:20px; }
+  .modes button { all:unset; cursor:pointer; font-size:15px; color:var(--muted); padding:4px 0; border-bottom:1.5px solid transparent; }
+  .modes button[aria-pressed="true"] { color:var(--ink); border-bottom-color:var(--blood); }
+  .modes button:disabled { opacity:.45; cursor:default; }
+  .modes button:focus-visible, .link:focus-visible { outline:2px solid var(--blood); outline-offset:4px; }
+
+  /* instrument */
+  .stage { position:relative; width:min(76vw, 300px); aspect-ratio:1; margin:0 auto; }
+  .ring { position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg); overflow:visible; }
+  .ring circle { fill:none; stroke-width:1.2; }
+  .ring .track { stroke:var(--rule); }
+  .ring .arc { stroke:var(--blood); stroke-width:1.6; stroke-linecap:round; stroke-dasharray:100; stroke-dashoffset:100; transition:stroke-dashoffset .7s ease; }
+  .lens { position:absolute; inset:7%; border-radius:50%; overflow:hidden; background:var(--rule); transition:transform .14s ease-out; }
+  .stage.beat .lens { transform:scale(1.025); }
+  .mir { position:absolute; inset:0; transform:scaleX(-1); opacity:0; transition:opacity .4s; }
+  .stage.live .mir { opacity:1; }
+  video, #ov { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .idle { position:absolute; inset:0; display:grid; place-items:center; transition:opacity .3s; }
+  .idle svg { width:30%; height:auto; }
+  .stage.live .idle { opacity:0; }
+  .echo { position:absolute; inset:7%; border-radius:50%; border:2px solid var(--blood); opacity:0; pointer-events:none; }
+  .echo.go { animation:echo .75s ease-out; }
+  @keyframes echo { from { opacity:.5; transform:scale(1); } to { opacity:0; transform:scale(1.24); } }
+
+  /* reading */
+  .read { text-align:center; margin-top:24px; }
+  #num { font-family:var(--serif); font-weight:300; font-size:clamp(88px, 30vw, 128px); line-height:.95; letter-spacing:-.02em;
+         font-variation-settings:"opsz" 144, "SOFT" 100; font-variant-numeric:lining-nums tabular-nums; transition:opacity .3s; }
+  #num.dim { opacity:.3; }
+  .unit { font-size:13px; color:var(--muted); margin-top:6px; }
+  #status { margin:12px auto 0; max-width:30ch; min-height:2.8em; font-size:15px; line-height:1.4; color:var(--muted); }
+  #status.s-ok { color:var(--ink); font-weight:500; }
+  #status.s-bad { color:var(--alert); }
+
+  /* trace on ECG paper */
+  .trace { height:76px; margin:22px 0 0; border-block:1px solid var(--rule);
+           background-image:
+             linear-gradient(var(--gridmaj) 1px, transparent 1px), linear-gradient(90deg, var(--gridmaj) 1px, transparent 1px),
+             linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+           background-size:40px 40px, 40px 40px, 8px 8px, 8px 8px; }
+  #wave { width:100%; height:100%; display:block; }
+
+  /* controls */
+  .go { display:block; width:100%; margin-top:26px; padding:17px; border:0; border-radius:999px; background:var(--ink); color:var(--paper);
+        font:600 17px/1 var(--sans); cursor:pointer; }
+  .go.stop { background:transparent; color:var(--ink); box-shadow:inset 0 0 0 1.5px var(--ink); }
+  .go:disabled { opacity:.5; }
+  .go:focus-visible { outline:2px solid var(--blood); outline-offset:3px; }
+  .lensrow { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-top:22px; font-size:14px; color:var(--muted); }
+  .link { all:unset; cursor:pointer; color:var(--ink); font-weight:600; border-bottom:1.5px solid var(--blood); white-space:nowrap; }
+  .link:disabled { opacity:.5; cursor:default; }
+  .opts { display:flex; justify-content:space-between; gap:12px; margin-top:22px; font-size:15px; }
+  .sw { display:flex; align-items:center; gap:10px; cursor:pointer; }
+  .sw input { appearance:none; -webkit-appearance:none; margin:0; width:38px; height:22px; border-radius:11px; background:var(--rule); position:relative; transition:background .2s; flex:none; }
+  .sw input::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:var(--paper); transition:transform .2s; }
+  .sw input:checked { background:var(--blood); }
+  .sw input:checked::after { transform:translateX(16px); }
+  .sw input:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+  .note { margin:10px 0 0; font-size:13px; color:var(--muted); line-height:1.5; }
+
+  details { margin-top:28px; border-top:1px solid var(--rule); padding-top:16px; font-size:14px; color:var(--muted); }
+  summary { cursor:pointer; color:var(--ink); font-weight:500; list-style:none; }
+  summary::-webkit-details-marker { display:none; }
+  summary:focus-visible { outline:2px solid var(--blood); outline-offset:4px; }
+  details ul { margin:12px 0 0; padding-left:18px; line-height:1.65; }
+  .fine { margin:18px 0 0; font-size:12px; color:var(--muted); line-height:1.5; }
   .hap { position:fixed; left:-200px; top:0; opacity:0; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .echo.go { animation:none; }
+    .lens, .ring .arc { transition:none; }
+  }
 </style>
 </head>
 <body>
-<h1>Pulse Cam</h1>
+<main>
+  <header>
+    <span class="brand">Pulse</span>
+    <div class="modes">
+      <button id="mFace" aria-pressed="true">Face</button>
+      <button id="mFinger" aria-pressed="false">Fingertip</button>
+    </div>
+  </header>
 
-<div class="seg">
-  <button id="mFace" class="on">Face</button>
-  <button id="mFinger">Fingertip</button>
-</div>
-
-<div class="lens" id="lensRow" hidden>
-  <span id="lensName">Rear camera</span>
-  <button id="lensBtn">Switch lens</button>
-</div>
-
-<div class="cam">
-  <div class="mir" id="mir">
-    <video id="v" playsinline muted autoplay></video>
-    <canvas id="ov"></canvas>
+  <div class="stage" id="stage">
+    <svg class="ring" viewBox="0 0 100 100" aria-hidden="true">
+      <circle class="track" cx="50" cy="50" r="48"/>
+      <circle class="arc" id="arc" cx="50" cy="50" r="48" pathLength="100"/>
+    </svg>
+    <div class="lens">
+      <div class="idle" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 34h16l6-16 9 30 6-14h21"/></svg>
+      </div>
+      <div class="mir" id="mir">
+        <video id="v" playsinline muted autoplay></video>
+        <canvas id="ov"></canvas>
+      </div>
+    </div>
+    <div class="echo" id="echo"></div>
   </div>
-  <div class="hud">
-    <div id="bpm">--<small>BPM</small></div>
+
+  <section class="read" aria-live="polite">
+    <div id="num">–</div>
+    <div class="unit">beats per minute</div>
     <div id="status">Tap Start</div>
+  </section>
+
+  <div class="trace"><canvas id="wave"></canvas></div>
+
+  <button class="go" id="btn">Start measuring</button>
+
+  <div class="lensrow" id="lensRow" hidden>
+    <span id="lensName">Rear camera</span>
+    <button class="link" id="lensBtn">Switch lens</button>
   </div>
-</div>
 
-<div class="card">
-  <canvas id="wave"></canvas>
-  <div class="row"><span>Signal quality</span><div class="bar"><div id="qfill"></div></div></div>
-</div>
+  <div class="opts">
+    <label class="sw"><input type="checkbox" id="optVib" checked> Vibrate</label>
+    <label class="sw"><input type="checkbox" id="optBeep"> Beep</label>
+  </div>
+  <p class="note" id="note" hidden>This browser may not allow vibration. Beep works everywhere.</p>
 
-<div class="opts">
-  <label><input type="checkbox" id="optVib" checked> Vibrate on beat</label>
-  <label><input type="checkbox" id="optBeep"> Beep on beat</label>
-</div>
-
-<button id="btn">Start</button>
-<p class="tip" id="tip"></p>
+  <details>
+    <summary>How to get a good reading</summary>
+    <ul id="tipFace">
+      <li>Face a window or lamp so the light falls on your face.</li>
+      <li>Prop the phone on a table and stay still for about 15 seconds.</li>
+      <li>Don't talk, and take off glasses if you can.</li>
+    </ul>
+    <ul id="tipFinger" hidden>
+      <li>Cover the rear lens next to the flash with your fingertip, pressing lightly.</li>
+      <li>Tap Switch lens until the preview turns red. The app remembers your choice.</li>
+      <li>Rest your hand on a table and stay still for about 10 seconds.</li>
+      <li>No flash (iPhone)? Put a bright light behind your finger.</li>
+    </ul>
+  </details>
+  <p class="fine">A wellness tool, not a medical device. Video stays on your phone.</p>
+</main>
 
 <label class="hap" id="hapLabel"><input type="checkbox" switch id="hapSw"></label>
-
-<script type="module">
-import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-
-const WASM  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
-const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
-
-// ---------- settings ----------
-const FS = 30;               // resample rate
-const UPDATE_MS = 1000;
-const LO = 0.7, HI = 3.5;    // Hz band
-const POS_SEC = 1.6;
-const SNR_SHOW = 0.5;        // show BPM (low confidence)
-const SNR_GOOD = 1.2;        // clear reading: show BPM + beat feedback
-const SW_FACE = 240, SW_FINGER = 48;
-const SHRINK = 0.8;
-const DETECT_EVERY = 2;
-const ROIS = [
-  [67,109,10,338,297,299,337,151,108,69],            // forehead
-  [118,119,100,126,209,49,129,203,205,50],           // left cheek
-  [347,348,329,355,429,279,358,423,425,280]          // right cheek
-];
-const NBINS = Math.round((HI - LO) / 0.01) + 1;
-
-const TIPS = {
-  face: "<b>Face mode:</b> face a window or bright lamp (light on your face, not behind you), turn screen brightness up, prop the phone on a table, keep still and don't talk for ~15 seconds. Educational tool, not a medical device. Video stays on your phone.",
-  finger: "<b>Fingertip mode:</b> cover the rear lens that sits right next to the flash with your fingertip, pressing gently (not hard). Tap <i>Switch lens</i> until the preview turns solid red when you cover that lens; the choice is remembered. Rest your hand on a table and stay still for ~10 seconds. Without a flash (iPhone), use a bright light behind your finger. Educational tool, not a medical device."
-};
-
-// ---------- elements ----------
-const $ = id => document.getElementById(id);
-const video = $("v"), ov = $("ov"), octx = ov.getContext("2d"), mir = $("mir");
-const waveC = $("wave"), wctx = waveC.getContext("2d");
-const btn = $("btn"), bpmEl = $("bpm"), statusEl = $("status"), qfill = $("qfill"), tipEl = $("tip");
-const mFace = $("mFace"), mFinger = $("mFinger");
-const lensRow = $("lensRow"), lensName = $("lensName"), lensBtn = $("lensBtn");
-const optVib = $("optVib"), optBeep = $("optBeep"), hapLabel = $("hapLabel");
-const small = document.createElement("canvas"), sctx = small.getContext("2d", { willReadFrequently: true });
-const mask  = document.createElement("canvas"), mctx = mask.getContext("2d", { willReadFrequently: true });
-
-let mode = "face", winSec = 15, minSec = 8, warmMs = 1000, torchOk = false;
-let landmarker = null, stream = null, running = false;
-let T = [], R = [], G = [], B = [];
-let bpmS = null, snr = 0, wave = null, lastUpd = 0, lastVT = -1;
-let roiS = null, miss = 0, frameN = 0, lastLmTs = 0, acc = null;
-let nose = [], fpsN = 0, fpsT = 0, fps = 0, startedAt = 0;
-let lenses = [], lensIdx = 0;
-let beatTimer = null, beatRef = 0, beatP = 0, actx = null;
-
-// ---------- mode switch ----------
-function setMode(m) {
-  if (running) return;
-  mode = m;
-  mFace.classList.toggle("on", m === "face");
-  mFinger.classList.toggle("on", m === "finger");
-  lensRow.hidden = m !== "finger";
-  tipEl.innerHTML = TIPS[m];
-  statusEl.textContent = "Tap Start"; statusEl.style.color = "";
-}
-mFace.onclick = () => setMode("face");
-mFinger.onclick = () => setMode("finger");
-setMode("face");
-
-// ---------- camera / lens ----------
-async function loadModel() {
-  const fileset = await FilesetResolver.forVisionTasks(WASM);
-  const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: "VIDEO", numFaces: 1 });
-  try { landmarker = await FaceLandmarker.createFromOptions(fileset, opts("GPU")); }
-  catch { landmarker = await FaceLandmarker.createFromOptions(fileset, opts("CPU")); }
-}
-
-const gum = v => navigator.mediaDevices.getUserMedia({ video: v, audio: false });
-
-// List single rear lenses. Virtual "Dual/Triple" cameras are skipped: they are what auto-switch lenses on iPhone.
-async function listLenses() {
-  if (lenses.length) return;
-  const devs = await navigator.mediaDevices.enumerateDevices();
-  lenses = devs.filter(d => d.kind === "videoinput" && /back|rear|environment/i.test(d.label) && !/dual|triple/i.test(d.label));
-  let saved = null;
-  try { saved = localStorage.getItem("pulsecam.lens"); } catch {}
-  let i = lenses.findIndex(d => d.deviceId === saved);
-  if (i < 0) i = lenses.findIndex(d => /^back camera$/i.test(d.label.trim()));
-  lensIdx = i < 0 ? 0 : i;
-}
-
-function updateLensLabel() {
-  lensName.textContent = lenses.length
-    ? `Lens ${lensIdx + 1}/${lenses.length}: ${lenses[lensIdx].label || "camera"}`
-    : "Rear camera";
-}
-
-async function openStream(finger) {
-  if (!finger) return gum({ facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } });
-  const base = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } };
-  let s = await gum({ facingMode: { ideal: "environment" }, ...base });
-  await listLenses();
-  const want = lenses[lensIdx];
-  const cur = s.getVideoTracks()[0].getSettings().deviceId;
-  if (want && want.deviceId !== cur) {            // pin one physical lens so the browser can't switch
-    s.getTracks().forEach(t => t.stop());
-    s = await gum({ deviceId: { exact: want.deviceId }, ...base });
-  }
-  updateLensLabel();
-  return s;
-}
-
-function sizeCanvases(finger) {
-  const vw = video.videoWidth, vh = video.videoHeight;
-  ov.width = vw; ov.height = vh;
-  const sw = finger ? SW_FINGER : SW_FACE;
-  small.width = mask.width = sw; small.height = mask.height = Math.round(sw * vh / vw);
-}
-
-async function switchLens() {
-  if (!lenses.length) return;
-  lensIdx = (lensIdx + 1) % lenses.length;
-  try { localStorage.setItem("pulsecam.lens", lenses[lensIdx].deviceId); } catch {}
-  if (!running) { updateLensLabel(); return; }
-  lensBtn.disabled = true;
-  try {
-    stream.getTracks().forEach(t => t.stop());
-    stream = await openStream(true);
-    video.srcObject = stream;
-    await video.play();
-    sizeCanvases(true);
-    resetSignal(); startedAt = performance.now(); torchOk = false;
-    await enableTorch();
-    setTimeout(lockCamera, 3000);
-  } catch (e) { statusEl.textContent = "Lens error: " + (e.message || e); }
-  lensBtn.disabled = false;
-}
-lensBtn.onclick = switchLens;
-
-function resetSignal() {
-  clearTimeout(beatTimer); beatTimer = null;
-  T = []; R = []; G = []; B = []; bpmS = null; acc = null; wave = null; snr = 0; nose = [];
-}
-
-async function start() {
-  btn.disabled = true; statusEl.textContent = "Loading...";
-  const finger = mode === "finger";
-  try {
-    winSec = finger ? 12 : 15; minSec = finger ? 6 : 8; warmMs = finger ? 2500 : 1000;
-    if (optBeep.checked) ensureAudio();
-    if (!finger && !landmarker) await loadModel();
-    stream = await openStream(finger);
-    mir.style.transform = finger ? "none" : "scaleX(-1)";
-    video.srcObject = stream;
-    await video.play();
-    sizeCanvases(finger);
-    resetSignal(); lastUpd = 0; roiS = null; miss = 0; frameN = 0; startedAt = performance.now();
-    torchOk = false;
-    if (finger) await enableTorch();
-    running = true;
-    btn.textContent = "Stop"; btn.classList.add("stop");
-    mFace.disabled = mFinger.disabled = true;
-    schedule();
-    setTimeout(lockCamera, finger ? 3000 : 1500);   // let auto-exposure settle, then freeze it (best effort)
-  } catch (e) {
-    statusEl.textContent = location.protocol === "http:" && location.hostname !== "localhost"
-      ? "Camera needs HTTPS" : "Error: " + (e.message || e);
-  }
-  btn.disabled = false;
-}
-
-async function enableTorch() {
-  try {
-    const track = stream.getVideoTracks()[0];
-    const caps = track.getCapabilities ? track.getCapabilities() : {};
-    if (caps.torch) { await track.applyConstraints({ advanced: [{ torch: true }] }); torchOk = true; }
-  } catch (e) { torchOk = false; }
-}
-
-// Freeze exposure / white balance so auto-adjust doesn't wipe out the pulse. Only if the device reports its values.
-async function lockCamera() {
-  try {
-    const track = stream && stream.getVideoTracks()[0];
-    if (!running || !track || !track.getCapabilities) return;
-    const caps = track.getCapabilities(), s = track.getSettings(), adv = {};
-    if (caps.exposureMode && caps.exposureMode.includes("manual") && s.exposureTime) {
-      adv.exposureMode = "manual"; adv.exposureTime = s.exposureTime;
-    }
-    if (caps.whiteBalanceMode && caps.whiteBalanceMode.includes("manual") && s.colorTemperature) {
-      adv.whiteBalanceMode = "manual"; adv.colorTemperature = s.colorTemperature;
-    }
-    if (Object.keys(adv).length) { await track.applyConstraints({ advanced: [adv] }); resetSignal(); }
-  } catch (e) { /* not supported, fine */ }
-}
-
-function stop() {
-  running = false;
-  clearTimeout(beatTimer); beatTimer = null;
-  if (stream) stream.getTracks().forEach(t => t.stop());
-  video.srcObject = null;
-  octx.clearRect(0, 0, ov.width, ov.height);
-  btn.textContent = "Start"; btn.classList.remove("stop");
-  mFace.disabled = mFinger.disabled = false;
-  statusEl.textContent = "Stopped"; statusEl.style.color = "";
-}
-
-btn.onclick = () => running ? stop() : start();
-
-function schedule() {
-  if (!running) return;
-  if ("requestVideoFrameCallback" in video) video.requestVideoFrameCallback(tick);
-  else requestAnimationFrame(tick);
-}
-
-function tick(now, md) {
-  if (!running) return;
-  if (video.currentTime !== lastVT && video.readyState >= 2) {
-    lastVT = video.currentTime;
-    const tms = md && (md.captureTime || md.presentationTime) ? (md.captureTime || md.presentationTime) : performance.now();
-    const t = tms / 1000;
-    fpsN++;
-    if (t - fpsT >= 1) { fps = fpsN / (t - fpsT); fpsN = 0; fpsT = t; }
-    mode === "finger" ? processFinger(t) : processFace(t);
-  }
-  schedule();
-}
-
-// ---------- beat feedback ----------
-function ensureAudio() {
-  try {
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    if (actx.state === "suspended") actx.resume();
-  } catch (e) {}
-}
-optBeep.onchange = () => { if (optBeep.checked) ensureAudio(); };
-
-function fireBeat() {
-  if (optVib.checked) {
-    if (navigator.vibrate) navigator.vibrate(35);
-    else { try { hapLabel.click(); } catch (e) {} }          // iOS 17.4+ haptic tick (best effort)
-  }
-  if (optBeep.checked && actx) {
-    const o = actx.createOscillator(), g = actx.createGain(), now = actx.currentTime;
-    o.frequency.value = 880;
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.exponentialRampToValueAtTime(0.25, now + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
-    o.connect(g); g.connect(actx.destination);
-    o.start(now); o.stop(now + 0.07);
-  }
-  bpmEl.classList.add("beat");
-  setTimeout(() => bpmEl.classList.remove("beat"), 120);
-}
-
-// Fire at beatRef + k * period, only while the reading is clear
-function scheduleBeat() {
-  clearTimeout(beatTimer); beatTimer = null;
-  if (!running || bpmS == null || snr < SNR_GOOD || !beatP || !beatRef) return;
-  const now = performance.now() / 1000;
-  const k = Math.ceil((now - beatRef) / beatP + 0.05);
-  const nxt = beatRef + k * beatP;
-  beatTimer = setTimeout(() => { fireBeat(); scheduleBeat(); }, Math.max(0, (nxt - now) * 1000));
-}
-
-// time of the most recent clear peak in the filtered waveform (ignores the unreliable last 0.4 s)
-function lastPeakTime(wv, t0, f0) {
-  const n = wv.length, P = FS / f0, minD = Math.max(3, Math.floor(0.6 * P));
-  let mx = 0;
-  for (const v of wv) mx = Math.max(mx, Math.abs(v));
-  const lim = n - Math.floor(0.4 * FS) - 1;
-  let last = -1;
-  for (let k = 2; k < lim; k++) {
-    if (wv[k] > wv[k - 1] && wv[k] >= wv[k + 1] && wv[k] > 0.3 * mx) {
-      if (last < 0 || k - last >= minD) last = k;
-      else if (wv[k] > wv[last]) last = k;
-    }
-  }
-  return last < 0 ? null : t0 + last / FS;
-}
-
-// ---------- shared: store sample, update estimate, render ----------
-function pushSample(t, r, g, b) {
-  if (T.length && t - T[T.length - 1] > 1.0) resetSignal();
-  if (performance.now() - startedAt < warmMs) return false;      // skip camera warm-up
-  T.push(t); R.push(r); G.push(g); B.push(b);
-  while (T.length && t - T[0] > winSec) { T.shift(); R.shift(); G.shift(); B.shift(); }
-
-  const nowMs = performance.now();
-  if (nowMs - lastUpd >= UPDATE_MS && T[T.length - 1] - T[0] >= minSec) {
-    lastUpd = nowMs;
-    const out = estimate();
-    if (out) {
-      snr = out.snr; wave = out.wave;
-      if (snr >= SNR_SHOW) bpmS = bpmS == null ? out.bpm : 0.7 * bpmS + 0.3 * out.bpm;
-      else bpmS = null;
-      if (out.tLast) { beatRef = out.tLast; }
-      beatP = bpmS ? 60 / bpmS : 0;
-      scheduleBeat();
-      drawWave();
-    }
-  }
-  return true;
-}
-
-function render(lowHint) {
-  const span = T.length > 1 ? T[T.length - 1] - T[0] : 0;
-  const fpsTxt = ` · ${Math.round(fps)} fps`;
-  if (bpmS != null) {
-    bpmEl.firstChild.nodeValue = Math.round(bpmS);
-    bpmEl.style.opacity = snr >= SNR_GOOD ? 1 : 0.55;
-    setStatus((snr >= SNR_GOOD ? "Good signal" : "Weak signal, keep still") + fpsTxt, snr >= SNR_GOOD ? "ok" : "warn");
-  } else if (span < minSec) {
-    bpmEl.firstChild.nodeValue = "--"; bpmEl.style.opacity = .4;
-    setStatus(`Measuring... ${Math.round(100 * span / minSec)}%` + fpsTxt, "warn");
-  } else {
-    bpmEl.firstChild.nodeValue = "--"; bpmEl.style.opacity = .4;
-    setStatus(lowHint + fpsTxt, "bad");
-  }
-  qfill.style.width = Math.min(1, snr / 2) * 100 + "%";
-  qfill.style.background = snr >= SNR_GOOD ? "var(--ok)" : snr >= SNR_SHOW ? "var(--warn)" : "var(--bad)";
-}
-
-// ---------- FINGERTIP mode ----------
-function processFinger(t) {
-  const W = small.width, H = small.height;
-  sctx.drawImage(video, 0, 0, W, H);
-  const x0 = Math.floor(W * 0.25), y0 = Math.floor(H * 0.25), w = Math.floor(W * 0.5), h = Math.floor(H * 0.5);
-  const d = sctx.getImageData(x0, y0, w, h).data;
-  let r = 0, g = 0, b = 0;
-  const n = w * h;
-  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
-  r /= n; g /= n; b /= n;
-
-  const covered = r > 80 && r > 1.4 * g;
-  if (!covered) {
-    if (T.length) resetSignal();
-    bpmEl.firstChild.nodeValue = "--"; bpmEl.style.opacity = .4;
-    qfill.style.width = "0%";
-    setStatus("Cover the lens beside the flash (preview should turn red)", "warn");
-    return;
-  }
-  pushSample(t, r, g, b);
-  const clipped = r > 250;
-  render(clipped ? "Press lighter: image too bright" : "Keep finger still, cover the lens fully");
-}
-
-// ---------- FACE mode ----------
-function updateRois(lm) {
-  const nw = ROIS.map(idx => idx.map(i => [lm[i].x, lm[i].y]));
-  roiS = roiS ? roiS.map((poly, a) => poly.map((p, b) => [0.5 * p[0] + 0.5 * nw[a][b][0], 0.5 * p[1] + 0.5 * nw[a][b][1]])) : nw;
-}
-function shrunk(poly) {
-  let cx = 0, cy = 0;
-  for (const p of poly) { cx += p[0]; cy += p[1]; }
-  cx /= poly.length; cy /= poly.length;
-  return poly.map(p => [cx + (p[0] - cx) * SHRINK, cy + (p[1] - cy) * SHRINK]);
-}
-
-function processFace(t) {
-  frameN++;
-  if (frameN % DETECT_EVERY === 0 || !roiS) {
-    const ts = Math.max(performance.now(), lastLmTs + 1); lastLmTs = ts;
-    const res = landmarker.detectForVideo(video, ts);
-    const lm = res.faceLandmarks && res.faceLandmarks[0];
-    if (lm) {
-      updateRois(lm); miss = 0;
-      nose.push([t, lm[1].x, lm[1].y]);
-      while (nose.length && t - nose[0][0] > 2) nose.shift();
-    } else if (++miss > 5) roiS = null;
-  }
-
-  octx.clearRect(0, 0, ov.width, ov.height);
-  if (!roiS) { setStatus("No face found", "bad"); bpmEl.style.opacity = .4; return; }
-
-  const W = small.width, H = small.height;
-  sctx.drawImage(video, 0, 0, W, H);
-  const px = sctx.getImageData(0, 0, W, H).data;
-
-  const polys = roiS.map(shrunk);
-  mctx.fillStyle = "#000"; mctx.fillRect(0, 0, W, H);
-  mctx.fillStyle = "#fff";
-  octx.strokeStyle = "rgba(255,230,0,.9)"; octx.lineWidth = 2;
-  for (const poly of polys) {
-    mctx.beginPath(); octx.beginPath();
-    poly.forEach((p, k) => {
-      k ? mctx.lineTo(p[0] * W, p[1] * H) : mctx.moveTo(p[0] * W, p[1] * H);
-      k ? octx.lineTo(p[0] * ov.width, p[1] * ov.height) : octx.moveTo(p[0] * ov.width, p[1] * ov.height);
-    });
-    mctx.closePath(); mctx.fill(); octx.closePath(); octx.stroke();
-  }
-  const m = mctx.getImageData(0, 0, W, H).data;
-
-  // average ROI pixels; prefer skin-coloured, well-exposed pixels only
-  let r = 0, g = 0, b = 0, n = 0, sr = 0, sg = 0, sb = 0, sn = 0;
-  for (let i = 0; i < m.length; i += 4) {
-    if (m[i] > 127) {
-      const R_ = px[i], G_ = px[i + 1], B_ = px[i + 2];
-      r += R_; g += G_; b += B_; n++;
-      const Y = 0.299 * R_ + 0.587 * G_ + 0.114 * B_;
-      const cr = 128 + 0.713 * (R_ - Y), cb = 128 + 0.564 * (B_ - Y);
-      if (Y > 40 && Y < 245 && cr > 130 && cr < 180 && cb > 75 && cb < 135) { sr += R_; sg += G_; sb += B_; sn++; }
-    }
-  }
-  if (n < 50) return;
-  if (sn >= 50 && sn > 0.4 * n) { r = sr; g = sg; b = sb; n = sn; }
-  pushSample(t, r / n, g / n, b / n);
-
-  // motion = spread of nose position over last 2 s
-  let moving = false;
-  if (nose.length > 5) {
-    let mx = 0, my = 0;
-    for (const p of nose) { mx += p[1]; my += p[2]; }
-    mx /= nose.length; my /= nose.length;
-    let v = 0;
-    for (const p of nose) v += (p[1] - mx) ** 2 + (p[2] - my) ** 2;
-    moving = Math.sqrt(v / nose.length) > 0.012;
-  }
-  render(moving ? "Hold still" : fps < 15 ? "Low frame rate, add light" : "Need brighter, even light");
-}
-
-function setStatus(txt, kind) {
-  statusEl.textContent = txt;
-  statusEl.style.color = `var(--${kind})`;
-}
-
-// ---------- signal processing ----------
-function spectrum(f) {
-  const N = f.length;
-  const hann = new Float64Array(N);
-  for (let k = 0; k < N; k++) hann[k] = 0.5 - 0.5 * Math.cos(2 * Math.PI * k / (N - 1));
-  const pw = new Float64Array(NBINS);
-  let tot = 0;
-  for (let b = 0; b < NBINS; b++) {
-    const w = 2 * Math.PI * (LO + b * 0.01) / FS;
-    let re = 0, im = 0;
-    for (let k = 0; k < N; k++) { const v = f[k] * hann[k]; re += v * Math.cos(w * k); im -= v * Math.sin(w * k); }
-    pw[b] = re * re + im * im; tot += pw[b];
-  }
-  for (let b = 0; b < NBINS; b++) pw[b] /= (tot + 1e-12);
-  return pw;
-}
-
-function peakSnr(pw) {
-  let pk = 0;
-  for (let b = 1; b < NBINS; b++) if (pw[b] > pw[pk]) pk = b;
-  const f0 = LO + pk * 0.01;
-  let near = 0, far = 0;
-  for (let b = 0; b < NBINS; b++) {
-    const fr = LO + b * 0.01;
-    if (Math.abs(fr - f0) < 0.12 || Math.abs(fr - 2 * f0) < 0.12) near += pw[b]; else far += pw[b];
-  }
-  return { f0, snr: near / (far + 1e-12) };
-}
-
-function estimate() {
-  const t0 = T[0], t1 = T[T.length - 1];
-  const N = Math.floor((t1 - t0) * FS);
-  if (N < minSec * FS) return null;
-
-  // resample to uniform FS
-  const u = [new Float64Array(N), new Float64Array(N), new Float64Array(N)];
-  const src = [R, G, B];
-  let j = 0;
-  for (let k = 0; k < N; k++) {
-    const tk = t0 + k / FS;
-    while (j < T.length - 2 && T[j + 1] < tk) j++;
-    const a = Math.min(1, Math.max(0, (tk - T[j]) / Math.max(T[j + 1] - T[j], 1e-6)));
-    for (let c = 0; c < 3; c++) u[c][k] = src[c][j] + a * (src[c][j + 1] - src[c][j]);
-  }
-
-  // candidate filtered signals
-  let cands;
-  if (mode === "finger") {
-    // red and green channels; high-pass (remove 1 s moving average) + light smoothing
-    cands = [u[0], u[1]].map(ch => smooth(sub(ch, smooth(ch, FS)), 3));
-  } else {
-    cands = [facePos(u, N)];
-  }
-
-  // pick the candidate with the cleanest spectrum
-  let best = null;
-  for (const f of cands) {
-    const pw = spectrum(f);
-    const q = peakSnr(pw);
-    if (!best || q.snr > best.q.snr) best = { f, pw, q };
-  }
-
-  // average spectrum over successive updates: noise averages out, the heartbeat stays
-  if (!acc) acc = Float64Array.from(best.pw);
-  else for (let b = 0; b < NBINS; b++) acc[b] = 0.55 * acc[b] + 0.45 * best.pw[b];
-
-  const q = peakSnr(acc);
-  const wv = mode === "finger" ? best.f.map(v => -v) : best.f;   // more blood = less red light, flip so beats point up
-  return { bpm: q.f0 * 60, snr: q.snr, wave: wv, tLast: lastPeakTime(wv, t0, q.f0) };
-}
-
-// POS (face): returns band-limited pulse signal
-function facePos(u, N) {
-  const l = Math.floor(POS_SEC * FS);
-  const sig = new Float64Array(N);
-  const s0 = new Float64Array(l), s1 = new Float64Array(l);
-  for (let s = 0; s + l <= N; s++) {
-    let mr = 0, mg = 0, mb = 0;
-    for (let i = 0; i < l; i++) { mr += u[0][s + i]; mg += u[1][s + i]; mb += u[2][s + i]; }
-    mr = mr / l + 1e-9; mg = mg / l + 1e-9; mb = mb / l + 1e-9;
-    let a0 = 0, a1 = 0;
-    for (let i = 0; i < l; i++) {
-      const rn = u[0][s + i] / mr, gn = u[1][s + i] / mg, bn = u[2][s + i] / mb;
-      s0[i] = gn - bn; s1[i] = gn + bn - 2 * rn;
-      a0 += s0[i]; a1 += s1[i];
-    }
-    a0 /= l; a1 /= l;
-    let v0 = 0, v1 = 0;
-    for (let i = 0; i < l; i++) { v0 += (s0[i] - a0) ** 2; v1 += (s1[i] - a1) ** 2; }
-    const alpha = Math.sqrt(v0 / l) / (Math.sqrt(v1 / l) + 1e-9);
-    let hm = 0;
-    for (let i = 0; i < l; i++) hm += s0[i] + alpha * s1[i];
-    hm /= l;
-    for (let i = 0; i < l; i++) sig[s + i] += s0[i] + alpha * s1[i] - hm;
-  }
-  return smooth(sub(sig, smooth(sig, FS)), 5);
-}
-
-function smooth(x, w) {              // centered moving average
-  const n = x.length, out = new Float64Array(n), h = Math.floor(w / 2);
-  const pre = new Float64Array(n + 1);
-  for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + x[i];
-  for (let i = 0; i < n; i++) {
-    const a = Math.max(0, i - h), b = Math.min(n, i + h + 1);
-    out[i] = (pre[b] - pre[a]) / (b - a);
-  }
-  return out;
-}
-function sub(a, b) { const o = new Float64Array(a.length); for (let i = 0; i < a.length; i++) o[i] = a[i] - b[i]; return o; }
-
-// ---------- waveform ----------
-function drawWave() {
-  const dpr = window.devicePixelRatio || 1;
-  const w = waveC.clientWidth, h = waveC.clientHeight;
-  if (waveC.width !== w * dpr) { waveC.width = w * dpr; waveC.height = h * dpr; }
-  wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  wctx.clearRect(0, 0, w, h);
-  if (!wave) return;
-  const s = wave.slice(-8 * FS);
-  let mx = 1e-9, mean = 0;
-  for (const v of s) mean += v; mean /= s.length;
-  for (const v of s) mx = Math.max(mx, Math.abs(v - mean));
-  wctx.strokeStyle = "#2ee59d"; wctx.lineWidth = 2; wctx.beginPath();
-  s.forEach((v, i) => {
-    const x = i / (s.length - 1) * w, y = h / 2 - (v - mean) / mx * (h / 2 - 4);
-    i ? wctx.lineTo(x, y) : wctx.moveTo(x, y);
-  });
-  wctx.stroke();
-}
-
-document.addEventListener("visibilitychange", () => { if (document.hidden && running) stop(); });
-</script>
+<script type="module" src="app.js"></script>
 </body>
 </html>
