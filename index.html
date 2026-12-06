@@ -9,17 +9,21 @@
 <style>
   :root { --bg:#0b0f14; --card:#151b23; --fg:#e8eef5; --mut:#8a97a6; --ok:#2ee59d; --warn:#ffb020; --bad:#ff5c5c; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
   html,body { margin:0; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
   body { padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom); max-width:560px; margin:0 auto; }
   h1 { font-size:18px; margin:14px 0 10px; font-weight:600; letter-spacing:.3px; }
   .seg { display:flex; gap:8px; margin-bottom:10px; }
   .seg button { flex:1; width:auto; margin:0; padding:10px; font-size:15px; background:#222c38; color:var(--fg); border-radius:12px; }
   .seg button.on { background:var(--ok); color:#04130c; }
+  .lens { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; font-size:13px; color:var(--mut); }
+  .lens button { width:auto; margin:0; padding:8px 12px; font-size:14px; background:#222c38; color:var(--fg); border-radius:10px; white-space:nowrap; }
   .cam { position:relative; width:100%; aspect-ratio:3/4; background:#000; border-radius:16px; overflow:hidden; }
   .mir { position:absolute; inset:0; transform:scaleX(-1); }
   video,#ov { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
   .hud { position:absolute; left:0; right:0; bottom:0; padding:14px; background:linear-gradient(transparent,rgba(0,0,0,.7)); }
-  #bpm { font-size:56px; font-weight:700; line-height:1; transition:opacity .3s; }
+  #bpm { display:inline-block; transform-origin:left bottom; font-size:56px; font-weight:700; line-height:1; transition:opacity .3s, transform .1s; }
+  #bpm.beat { transform:scale(1.1); }
   #bpm small { font-size:18px; font-weight:500; color:var(--mut); margin-left:6px; }
   #status { font-size:14px; color:var(--mut); margin-top:4px; }
   .card { background:var(--card); border-radius:14px; padding:12px; margin-top:12px; }
@@ -27,10 +31,13 @@
   .row { display:flex; align-items:center; justify-content:space-between; font-size:13px; color:var(--mut); margin-top:8px; }
   .bar { flex:1; height:6px; background:#222c38; border-radius:3px; margin-left:10px; overflow:hidden; }
   #qfill { height:100%; width:0; background:var(--bad); transition:width .3s, background .3s; }
+  .opts { display:flex; gap:18px; flex-wrap:wrap; margin-top:12px; font-size:14px; }
+  .opts label { display:flex; align-items:center; gap:6px; }
   button { width:100%; margin-top:12px; padding:16px; font-size:17px; font-weight:600; border:0; border-radius:14px; background:var(--ok); color:#04130c; }
   button.stop { background:#2a3340; color:var(--fg); }
   button:disabled { opacity:.5; }
   .tip { font-size:12px; color:var(--mut); margin:12px 2px 24px; line-height:1.6; }
+  .hap { position:fixed; left:-200px; top:0; opacity:0; }
 </style>
 </head>
 <body>
@@ -39,6 +46,11 @@
 <div class="seg">
   <button id="mFace" class="on">Face</button>
   <button id="mFinger">Fingertip</button>
+</div>
+
+<div class="lens" id="lensRow" hidden>
+  <span id="lensName">Rear camera</span>
+  <button id="lensBtn">Switch lens</button>
 </div>
 
 <div class="cam">
@@ -57,8 +69,15 @@
   <div class="row"><span>Signal quality</span><div class="bar"><div id="qfill"></div></div></div>
 </div>
 
+<div class="opts">
+  <label><input type="checkbox" id="optVib" checked> Vibrate on beat</label>
+  <label><input type="checkbox" id="optBeep"> Beep on beat</label>
+</div>
+
 <button id="btn">Start</button>
 <p class="tip" id="tip"></p>
+
+<label class="hap" id="hapLabel"><input type="checkbox" switch id="hapSw"></label>
 
 <script type="module">
 import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
@@ -72,7 +91,7 @@ const UPDATE_MS = 1000;
 const LO = 0.7, HI = 3.5;    // Hz band
 const POS_SEC = 1.6;
 const SNR_SHOW = 0.5;        // show BPM (low confidence)
-const SNR_GOOD = 1.2;        // show BPM (good)
+const SNR_GOOD = 1.2;        // clear reading: show BPM + beat feedback
 const SW_FACE = 240, SW_FINGER = 48;
 const SHRINK = 0.8;
 const DETECT_EVERY = 2;
@@ -85,7 +104,7 @@ const NBINS = Math.round((HI - LO) / 0.01) + 1;
 
 const TIPS = {
   face: "<b>Face mode:</b> face a window or bright lamp (light on your face, not behind you), turn screen brightness up, prop the phone on a table, keep still and don't talk for ~15 seconds. Educational tool, not a medical device. Video stays on your phone.",
-  finger: "<b>Fingertip mode:</b> cover the rear camera <i>and</i> the flash fully with your fingertip, pressing gently (not hard). Rest your hand on a table and stay still for ~10 seconds. If the flash doesn't turn on (e.g. iPhone), use a bright light behind your finger. Educational tool, not a medical device."
+  finger: "<b>Fingertip mode:</b> cover the rear lens that sits right next to the flash with your fingertip, pressing gently (not hard). Tap <i>Switch lens</i> until the preview turns solid red when you cover that lens; the choice is remembered. Rest your hand on a table and stay still for ~10 seconds. Without a flash (iPhone), use a bright light behind your finger. Educational tool, not a medical device."
 };
 
 // ---------- elements ----------
@@ -94,6 +113,8 @@ const video = $("v"), ov = $("ov"), octx = ov.getContext("2d"), mir = $("mir");
 const waveC = $("wave"), wctx = waveC.getContext("2d");
 const btn = $("btn"), bpmEl = $("bpm"), statusEl = $("status"), qfill = $("qfill"), tipEl = $("tip");
 const mFace = $("mFace"), mFinger = $("mFinger");
+const lensRow = $("lensRow"), lensName = $("lensName"), lensBtn = $("lensBtn");
+const optVib = $("optVib"), optBeep = $("optBeep"), hapLabel = $("hapLabel");
 const small = document.createElement("canvas"), sctx = small.getContext("2d", { willReadFrequently: true });
 const mask  = document.createElement("canvas"), mctx = mask.getContext("2d", { willReadFrequently: true });
 
@@ -103,6 +124,8 @@ let T = [], R = [], G = [], B = [];
 let bpmS = null, snr = 0, wave = null, lastUpd = 0, lastVT = -1;
 let roiS = null, miss = 0, frameN = 0, lastLmTs = 0, acc = null;
 let nose = [], fpsN = 0, fpsT = 0, fps = 0, startedAt = 0;
+let lenses = [], lensIdx = 0;
+let beatTimer = null, beatRef = 0, beatP = 0, actx = null;
 
 // ---------- mode switch ----------
 function setMode(m) {
@@ -110,6 +133,7 @@ function setMode(m) {
   mode = m;
   mFace.classList.toggle("on", m === "face");
   mFinger.classList.toggle("on", m === "finger");
+  lensRow.hidden = m !== "finger";
   tipEl.innerHTML = TIPS[m];
   statusEl.textContent = "Tap Start"; statusEl.style.color = "";
 }
@@ -117,7 +141,7 @@ mFace.onclick = () => setMode("face");
 mFinger.onclick = () => setMode("finger");
 setMode("face");
 
-// ---------- setup ----------
+// ---------- camera / lens ----------
 async function loadModel() {
   const fileset = await FilesetResolver.forVisionTasks(WASM);
   const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: "VIDEO", numFaces: 1 });
@@ -125,7 +149,70 @@ async function loadModel() {
   catch { landmarker = await FaceLandmarker.createFromOptions(fileset, opts("CPU")); }
 }
 
+const gum = v => navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+
+// List single rear lenses. Virtual "Dual/Triple" cameras are skipped: they are what auto-switch lenses on iPhone.
+async function listLenses() {
+  if (lenses.length) return;
+  const devs = await navigator.mediaDevices.enumerateDevices();
+  lenses = devs.filter(d => d.kind === "videoinput" && /back|rear|environment/i.test(d.label) && !/dual|triple/i.test(d.label));
+  let saved = null;
+  try { saved = localStorage.getItem("pulsecam.lens"); } catch {}
+  let i = lenses.findIndex(d => d.deviceId === saved);
+  if (i < 0) i = lenses.findIndex(d => /^back camera$/i.test(d.label.trim()));
+  lensIdx = i < 0 ? 0 : i;
+}
+
+function updateLensLabel() {
+  lensName.textContent = lenses.length
+    ? `Lens ${lensIdx + 1}/${lenses.length}: ${lenses[lensIdx].label || "camera"}`
+    : "Rear camera";
+}
+
+async function openStream(finger) {
+  if (!finger) return gum({ facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } });
+  const base = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } };
+  let s = await gum({ facingMode: { ideal: "environment" }, ...base });
+  await listLenses();
+  const want = lenses[lensIdx];
+  const cur = s.getVideoTracks()[0].getSettings().deviceId;
+  if (want && want.deviceId !== cur) {            // pin one physical lens so the browser can't switch
+    s.getTracks().forEach(t => t.stop());
+    s = await gum({ deviceId: { exact: want.deviceId }, ...base });
+  }
+  updateLensLabel();
+  return s;
+}
+
+function sizeCanvases(finger) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  ov.width = vw; ov.height = vh;
+  const sw = finger ? SW_FINGER : SW_FACE;
+  small.width = mask.width = sw; small.height = mask.height = Math.round(sw * vh / vw);
+}
+
+async function switchLens() {
+  if (!lenses.length) return;
+  lensIdx = (lensIdx + 1) % lenses.length;
+  try { localStorage.setItem("pulsecam.lens", lenses[lensIdx].deviceId); } catch {}
+  if (!running) { updateLensLabel(); return; }
+  lensBtn.disabled = true;
+  try {
+    stream.getTracks().forEach(t => t.stop());
+    stream = await openStream(true);
+    video.srcObject = stream;
+    await video.play();
+    sizeCanvases(true);
+    resetSignal(); startedAt = performance.now(); torchOk = false;
+    await enableTorch();
+    setTimeout(lockCamera, 3000);
+  } catch (e) { statusEl.textContent = "Lens error: " + (e.message || e); }
+  lensBtn.disabled = false;
+}
+lensBtn.onclick = switchLens;
+
 function resetSignal() {
+  clearTimeout(beatTimer); beatTimer = null;
   T = []; R = []; G = []; B = []; bpmS = null; acc = null; wave = null; snr = 0; nose = [];
 }
 
@@ -134,20 +221,13 @@ async function start() {
   const finger = mode === "finger";
   try {
     winSec = finger ? 12 : 15; minSec = finger ? 6 : 8; warmMs = finger ? 2500 : 1000;
+    if (optBeep.checked) ensureAudio();
     if (!finger && !landmarker) await loadModel();
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: finger
-        ? { facingMode: { ideal: "environment" }, width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } }
-        : { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
-      audio: false
-    });
+    stream = await openStream(finger);
     mir.style.transform = finger ? "none" : "scaleX(-1)";
     video.srcObject = stream;
     await video.play();
-    const vw = video.videoWidth, vh = video.videoHeight;
-    ov.width = vw; ov.height = vh;
-    const sw = finger ? SW_FINGER : SW_FACE;
-    small.width = mask.width = sw; small.height = mask.height = Math.round(sw * vh / vw);
+    sizeCanvases(finger);
     resetSignal(); lastUpd = 0; roiS = null; miss = 0; frameN = 0; startedAt = performance.now();
     torchOk = false;
     if (finger) await enableTorch();
@@ -189,6 +269,7 @@ async function lockCamera() {
 
 function stop() {
   running = false;
+  clearTimeout(beatTimer); beatTimer = null;
   if (stream) stream.getTracks().forEach(t => t.stop());
   video.srcObject = null;
   octx.clearRect(0, 0, ov.width, ov.height);
@@ -218,6 +299,59 @@ function tick(now, md) {
   schedule();
 }
 
+// ---------- beat feedback ----------
+function ensureAudio() {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+  } catch (e) {}
+}
+optBeep.onchange = () => { if (optBeep.checked) ensureAudio(); };
+
+function fireBeat() {
+  if (optVib.checked) {
+    if (navigator.vibrate) navigator.vibrate(35);
+    else { try { hapLabel.click(); } catch (e) {} }          // iOS 17.4+ haptic tick (best effort)
+  }
+  if (optBeep.checked && actx) {
+    const o = actx.createOscillator(), g = actx.createGain(), now = actx.currentTime;
+    o.frequency.value = 880;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.25, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+    o.connect(g); g.connect(actx.destination);
+    o.start(now); o.stop(now + 0.07);
+  }
+  bpmEl.classList.add("beat");
+  setTimeout(() => bpmEl.classList.remove("beat"), 120);
+}
+
+// Fire at beatRef + k * period, only while the reading is clear
+function scheduleBeat() {
+  clearTimeout(beatTimer); beatTimer = null;
+  if (!running || bpmS == null || snr < SNR_GOOD || !beatP || !beatRef) return;
+  const now = performance.now() / 1000;
+  const k = Math.ceil((now - beatRef) / beatP + 0.05);
+  const nxt = beatRef + k * beatP;
+  beatTimer = setTimeout(() => { fireBeat(); scheduleBeat(); }, Math.max(0, (nxt - now) * 1000));
+}
+
+// time of the most recent clear peak in the filtered waveform (ignores the unreliable last 0.4 s)
+function lastPeakTime(wv, t0, f0) {
+  const n = wv.length, P = FS / f0, minD = Math.max(3, Math.floor(0.6 * P));
+  let mx = 0;
+  for (const v of wv) mx = Math.max(mx, Math.abs(v));
+  const lim = n - Math.floor(0.4 * FS) - 1;
+  let last = -1;
+  for (let k = 2; k < lim; k++) {
+    if (wv[k] > wv[k - 1] && wv[k] >= wv[k + 1] && wv[k] > 0.3 * mx) {
+      if (last < 0 || k - last >= minD) last = k;
+      else if (wv[k] > wv[last]) last = k;
+    }
+  }
+  return last < 0 ? null : t0 + last / FS;
+}
+
 // ---------- shared: store sample, update estimate, render ----------
 function pushSample(t, r, g, b) {
   if (T.length && t - T[T.length - 1] > 1.0) resetSignal();
@@ -233,6 +367,9 @@ function pushSample(t, r, g, b) {
       snr = out.snr; wave = out.wave;
       if (snr >= SNR_SHOW) bpmS = bpmS == null ? out.bpm : 0.7 * bpmS + 0.3 * out.bpm;
       else bpmS = null;
+      if (out.tLast) { beatRef = out.tLast; }
+      beatP = bpmS ? 60 / bpmS : 0;
+      scheduleBeat();
       drawWave();
     }
   }
@@ -273,13 +410,12 @@ function processFinger(t) {
     if (T.length) resetSignal();
     bpmEl.firstChild.nodeValue = "--"; bpmEl.style.opacity = .4;
     qfill.style.width = "0%";
-    setStatus(torchOk ? "Cover the camera and flash with your fingertip"
-                      : "Cover the camera with your fingertip in bright light", "warn");
+    setStatus("Cover the lens beside the flash (preview should turn red)", "warn");
     return;
   }
   pushSample(t, r, g, b);
   const clipped = r > 250;
-  render(clipped ? "Press lighter: image too bright" : "Keep finger still, cover lens and flash fully");
+  render(clipped ? "Press lighter: image too bright" : "Keep finger still, cover the lens fully");
 }
 
 // ---------- FACE mode ----------
@@ -428,8 +564,8 @@ function estimate() {
   else for (let b = 0; b < NBINS; b++) acc[b] = 0.55 * acc[b] + 0.45 * best.pw[b];
 
   const q = peakSnr(acc);
-  const wv = mode === "finger" ? best.f.map(v => -v) : best.f;   // more blood = less red light, flip for display
-  return { bpm: q.f0 * 60, snr: q.snr, wave: wv };
+  const wv = mode === "finger" ? best.f.map(v => -v) : best.f;   // more blood = less red light, flip so beats point up
+  return { bpm: q.f0 * 60, snr: q.snr, wave: wv, tLast: lastPeakTime(wv, t0, q.f0) };
 }
 
 // POS (face): returns band-limited pulse signal
